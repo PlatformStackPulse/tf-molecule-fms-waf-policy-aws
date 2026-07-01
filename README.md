@@ -1,30 +1,31 @@
-# Terraform Module Template
+# tf-molecule-fms-waf-policy-aws
 
-<!-- Badges: Update REPO_OWNER/REPO_NAME after creating from template -->
-[![CI](https://github.com/PlatformStackPulse/terraform-atom-molecule-module-template/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![Release](https://github.com/PlatformStackPulse/terraform-atom-molecule-module-template/actions/workflows/auto-release.yml/badge.svg)](../../actions/workflows/auto-release.yml)
-[![CodeQL](https://github.com/PlatformStackPulse/terraform-atom-molecule-module-template/actions/workflows/codeql.yml/badge.svg)](../../actions/workflows/codeql.yml)
-[![Changelog](https://github.com/PlatformStackPulse/terraform-atom-molecule-module-template/actions/workflows/changelog.yml/badge.svg)](../../actions/workflows/changelog.yml)
-![Latest Release](https://img.shields.io/github/v/release/PlatformStackPulse/terraform-atom-molecule-module-template?label=latest%20release&sort=semver)
+<!-- Badges -->
+[![CI](https://github.com/PlatformStackPulse/tf-molecule-fms-waf-policy-aws/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![Release](https://github.com/PlatformStackPulse/tf-molecule-fms-waf-policy-aws/actions/workflows/auto-release.yml/badge.svg)](../../actions/workflows/auto-release.yml)
+[![CodeQL](https://github.com/PlatformStackPulse/tf-molecule-fms-waf-policy-aws/actions/workflows/codeql.yml/badge.svg)](../../actions/workflows/codeql.yml)
+[![Changelog](https://github.com/PlatformStackPulse/tf-molecule-fms-waf-policy-aws/actions/workflows/changelog.yml/badge.svg)](../../actions/workflows/changelog.yml)
+![Latest Release](https://img.shields.io/github/v/release/PlatformStackPulse/tf-molecule-fms-waf-policy-aws?label=latest%20release&sort=semver)
 ![Terraform](https://img.shields.io/badge/terraform-%3E%3D1.6.0-blue?logo=terraform)
-![License](https://img.shields.io/github/license/PlatformStackPulse/terraform-atom-molecule-module-template)
+![License](https://img.shields.io/github/license/PlatformStackPulse/tf-molecule-fms-waf-policy-aws)
 
-A production-ready template for creating Terraform modules following the **one module per repository** best practice, with built-in CI/CD, security scanning, testing, documentation generation, and publishing to public registries.
+Organization-wide **WAF enforcement via AWS Firewall Manager (FMS)**. This molecule composes the `tf-atom-fms-admin-account-aws` and `tf-atom-fms-policy-aws` atoms to (optionally) delegate an FMS administrator account and roll out a `WAFV2` Firewall Manager policy across your AWS Organization.
 
 ## Features
 
-- **One Module Per Repo** — Module lives at the root; no nested `modules/` directory
-- **Registry Publishing** — Auto-publish to Terraform Registry, Artifactory, or GitLab on release
-- **Native Terraform Testing** — `terraform test` with mock providers (no external tools)
-- **Security Scanning** — Trivy IaC scanning for HIGH/CRITICAL vulnerabilities
-- **Linting** — TFLint with AWS ruleset (preset "all")
-- **Auto Documentation** — terraform-docs generates README sections on every commit
-- **GitHub Actions CI/CD** — Workflows for the full module lifecycle
-- **Auto Release** — CI passes on main → auto-tag → GitHub Release created
-- **Pre-Commit Hooks** — Format, validate, lint, docs, and security on every commit
-- **Conventional Commits** — Enforced commit message format
-- **Semantic Versioning** — Automated version management and releases
-- **DevContainer** — VS Code remote development ready
+- **Org-wide WAF policy** — Deploys a `WAFV2` FMS policy that centrally enforces WAF protection across accounts in your AWS Organization.
+- **Optional FMS admin delegation** — When `set_admin_account = true`, delegates the FMS administrator role to the specified security account (only needed once per org).
+- **Account scoping** — Include/exclude specific member accounts via `include_account_ids` / `exclude_account_ids`.
+- **Resource targeting** — Protect a single `resource_type` (default: `AWS::ElasticLoadBalancingV2::LoadBalancer`) or a `resource_type_list`, with optional tag-based exclusion.
+- **Auto-remediation** — Optional `remediation_enabled` to have FMS automatically remediate non-compliant resources.
+- **Managed rule config** — Pass the WAF rule-group configuration as JSON via `managed_service_data`.
+- **Cleanup control** — `delete_unused_fm_managed_resources` to remove FM-managed resources that are no longer in scope.
+- **tf-label context** — Consistent naming/tagging through the shared `tf-label` context (`enabled`, `namespace`, `stage`, `name`, ...).
+
+## Requirements
+
+- AWS Organizations enabled with a management/security account.
+- AWS Firewall Manager prerequisites (a delegated FMS administrator account — this module can delegate it via `set_admin_account`).
 
 ## CI Pipeline
 
@@ -77,40 +78,46 @@ See [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md) for detailed instructions.
 
 ## Usage
 
-### From GitHub
-
 ```hcl
-module "this" {
-  source = "github.com/PlatformStackPulse/terraform-aws-my-module?ref=v1.0.0"
+module "fms_waf_policy" {
+  source = "git::https://github.com/PlatformStackPulse/tf-molecule-fms-waf-policy-aws.git?ref=v1.0.0"
 
-  name        = "my-resource"
-  environment = "dev"
-  namespace   = "myorg"
+  # tf-label context
+  namespace = "eg"
+  stage     = "prod"
+  name      = "org-waf"
+
+  # (optional) delegate the FMS administrator account — only needed once per org
+  set_admin_account = true
+  admin_account_id  = "111111111111"
+
+  # policy scope
+  resource_type       = "AWS::ElasticLoadBalancingV2::LoadBalancer"
+  remediation_enabled = true
+
+  # accounts to include (empty = all accounts in the org)
+  include_account_ids = ["222222222222", "333333333333"]
+
+  # WAF rule-group configuration (JSON)
+  managed_service_data = jsonencode({
+    type = "WAFV2"
+    preProcessRuleGroups = [{
+      ruleGroupType  = "RuleGroup"
+      overrideAction = { type = "NONE" }
+    }]
+    postProcessRuleGroups             = []
+    defaultAction                     = { type = "ALLOW" }
+    overrideCustomerWebACLAssociation = false
+  })
 
   tags = {
-    Project = "example"
+    Project = "platform-security"
     Owner   = "platform-engineering"
   }
 }
 ```
 
-### From Terraform Registry
-
-```hcl
-module "this" {
-  source  = "PlatformStackPulse/my-module/aws"
-  version = "~> 1.0"
-
-  name        = "my-resource"
-  environment = "dev"
-  namespace   = "myorg"
-
-  tags = {
-    Project = "example"
-    Owner   = "platform-engineering"
-  }
-}
-```
+> **Note:** The FMS administrator delegation (`set_admin_account`) is an org-level, once-per-organization operation. Leave `set_admin_account = false` (the default) if the FMS admin account is already delegated.
 
 ## Module Structure
 
@@ -325,6 +332,28 @@ No resources.
 | <a name="output_fms_policy_arn"></a> [fms\_policy\_arn](#output\_fms\_policy\_arn) | The ARN of the FMS policy. |
 | <a name="output_fms_policy_id"></a> [fms\_policy\_id](#output\_fms\_policy\_id) | The ID of the FMS policy. |
 <!-- END_TF_DOCS -->
+
+## Tests
+
+Native `terraform test` covers this module. Unit tests use a **mock AWS provider** (no AWS calls, no credentials) and assert only on values known at plan time — the composed `tf-label` id and the module's enable state — since the FMS policy arn/id are computed and unknown under a mock provider.
+
+```bash
+# Unit tests (mock provider, no AWS credentials)
+terraform init -backend=false
+terraform test -test-directory=tests/unit
+# or:
+make test-unit
+
+# Integration tests (real AWS, creates real resources — opt-in)
+terraform test -test-directory=tests/integration
+# or:
+make test-integration
+```
+
+| Test | File | Provider | Asserts |
+|------|------|----------|---------|
+| `creates_when_enabled` | `tests/unit/main_test.tftest.hcl` | mock | tf-label id `eg-test-thing`, module enabled |
+| `disabled_creates_nothing` | `tests/unit/main_test.tftest.hcl` | mock | module disabled when `enabled = false` |
 
 ## Learning Materials
 
